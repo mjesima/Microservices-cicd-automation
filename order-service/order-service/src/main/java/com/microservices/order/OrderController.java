@@ -1,18 +1,108 @@
 package com.microservices.order;
 
 import org.springframework.web.bind.annotation.*;
-import java.util.List;
-import java.util.Map;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.util.*;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicInteger;
 
 @RestController
 @RequestMapping("/orders")
 public class OrderController {
 
+    private final Map<Integer, Map<String, Object>> orders =
+            new ConcurrentHashMap<>();
+
+    private final AtomicInteger nextId = new AtomicInteger(102);
+
+    public OrderController() {
+        orders.put(101, Map.of(
+                "orderId", 101,
+                "customerId", 1,
+                "productId", 1,
+                "product", "Laptop",
+                "quantity", 1,
+                "unitPrice", 55000,
+                "totalPrice", 55000,
+                "status", "CREATED"
+        ));
+
+        orders.put(102, Map.of(
+                "orderId", 102,
+                "customerId", 2,
+                "productId", 2,
+                "product", "Mobile",
+                "quantity", 2,
+                "unitPrice", 20000,
+                "totalPrice", 40000,
+                "status", "CREATED"
+        ));
+    }
+
     @GetMapping
     public List<Map<String, Object>> getOrders() {
-        return List.of(
-            Map.of("orderId", 101, "customerId", 1, "product", "Laptop", "quantity", 1, "totalPrice", 55000),
-            Map.of("orderId", 102, "customerId", 2, "product", "Mobile", "quantity", 2, "totalPrice", 40000)
+        return new ArrayList<>(orders.values());
+    }
+
+    @GetMapping("/{id}")
+    public Map<String, Object> getOrder(@PathVariable int id) {
+        Map<String, Object> order = orders.get(id);
+
+        if (order == null) {
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND, "Order not found");
+        }
+
+        return order;
+    }
+
+    @PostMapping
+    public Map<String, Object> createOrder(
+            @RequestBody Map<String, Object> request) {
+
+        Object customerValue = request.get("customerId");
+        Object productValue = request.get("productId");
+        Object quantityValue = request.get("quantity");
+        Object priceValue = request.get("unitPrice");
+
+        if (!(customerValue instanceof Number)
+                || !(productValue instanceof Number)
+                || !(quantityValue instanceof Number)
+                || !(priceValue instanceof Number)) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "customerId, productId, quantity and unitPrice are required numbers");
+        }
+
+        int customerId = ((Number) customerValue).intValue();
+        int productId = ((Number) productValue).intValue();
+        int quantity = ((Number) quantityValue).intValue();
+        double unitPrice = ((Number) priceValue).doubleValue();
+
+        if (customerId <= 0 || productId <= 0
+                || quantity <= 0 || unitPrice <= 0) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_REQUEST,
+                    "All values must be greater than zero");
+        }
+
+        double totalPrice = quantity * unitPrice;
+        int orderId = nextId.incrementAndGet();
+
+        Map<String, Object> newOrder = Map.of(
+                "orderId", orderId,
+                "customerId", customerId,
+                "productId", productId,
+                "quantity", quantity,
+                "unitPrice", unitPrice,
+                "totalPrice", totalPrice,
+                "status", "CREATED"
         );
+
+        orders.put(orderId, newOrder);
+
+        return newOrder;
     }
 }
