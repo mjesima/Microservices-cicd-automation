@@ -4,50 +4,33 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
-import java.util.*;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.atomic.AtomicInteger;
+import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/users")
 public class UserController {
 
-    private final Map<Integer, Map<String, Object>> users =
-            new ConcurrentHashMap<>();
+    private final UserRepository userRepository;
 
-    private final AtomicInteger nextId = new AtomicInteger(3);
-
-    public UserController() {
-        users.put(1, Map.of("id", 1, "name", "Sangeeth",
-                "email", "sangeeth@example.com", "role", "Admin"));
-
-        users.put(2, Map.of("id", 2, "name", "jess",
-                "email", "jess@example.com", "role", "Customer"));
-
-        users.put(3, Map.of("id", 3, "name", "lily",
-                "email", "lily@example.com", "role", "Customer"));
+    public UserController(UserRepository userRepository) {
+        this.userRepository = userRepository;
     }
 
     @GetMapping
-    public List<Map<String, Object>> getUsers() {
-        return new ArrayList<>(users.values());
+    public List<User> getUsers() {
+        return userRepository.findAll();
     }
 
     @GetMapping("/{id}")
-    public Map<String, Object> getUser(@PathVariable int id) {
-        Map<String, Object> user = users.get(id);
-
-        if (user == null) {
-            throw new ResponseStatusException(
-                    HttpStatus.NOT_FOUND, "User not found");
-        }
-
-        return user;
+    public User getUser(@PathVariable Integer id) {
+        return userRepository.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "User not found"));
     }
 
     @PostMapping
-    public Map<String, Object> createUser(
-            @RequestBody Map<String, String> request) {
+    public User createUser(@RequestBody Map<String, String> request) {
 
         String name = request.get("name");
         String email = request.get("email");
@@ -59,17 +42,8 @@ public class UserController {
                     "Name and email are required");
         }
 
-        int id = nextId.incrementAndGet();
+        User newUser = new User(name, email, "Customer");
 
-        Map<String, Object> newUser = Map.of(
-                "id", id,
-                "name", name,
-                "email", email,
-                "role", "Customer"
-        );
-
-        users.put(id, newUser);
-
-        return newUser;
+        return userRepository.save(newUser);
     }
 }
