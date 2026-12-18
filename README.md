@@ -10,11 +10,11 @@ The application consists of five independent Spring Boot microservices and a Rea
 
 Project Demo
 
-![Microservices Project Demo](microservices-project-demo.gif)
+[Watch the Microservices Project Demo](microservices-project-demo.mp4)
 
 Architecture
 
-![Microservices Architecture](microservices-architecture.png)
+![Microservices Architecture](microservices-architecture.jpeg)
 
 Technologies Used
 
