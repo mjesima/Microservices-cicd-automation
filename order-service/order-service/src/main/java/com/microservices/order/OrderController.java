@@ -28,6 +28,9 @@ public class OrderController {
     private static final String PRODUCT_SERVICE =
             "http://product-service-container:8082";
 
+    private static final String PAYMENT_SERVICE =
+            "http://payment-service-container:8084";
+
     public OrderController() {
 
         orders.put(101, Map.of(
@@ -65,7 +68,9 @@ public class OrderController {
 
         if (order == null) {
             throw new ResponseStatusException(
-                    HttpStatus.NOT_FOUND, "Order not found");
+                    HttpStatus.NOT_FOUND,
+                    "Order not found"
+            );
         }
 
         return order;
@@ -85,7 +90,8 @@ public class OrderController {
 
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "customerId, productId and quantity are required numbers");
+                    "customerId, productId and quantity are required numbers"
+            );
         }
 
         int customerId = ((Number) customerValue).intValue();
@@ -93,51 +99,69 @@ public class OrderController {
         int quantity = ((Number) quantityValue).intValue();
 
         if (customerId <= 0 || productId <= 0 || quantity <= 0) {
+
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "All values must be greater than zero");
+                    "All values must be greater than zero"
+            );
         }
 
         Map<?, ?> user;
         Map<?, ?> product;
 
+        // Fetch customer details from User Service
         try {
+
             user = restClient.get()
                     .uri(USER_SERVICE + "/users/{id}", customerId)
                     .retrieve()
                     .body(Map.class);
 
         } catch (HttpClientErrorException.NotFound ex) {
+
             throw new ResponseStatusException(
-                    HttpStatus.NOT_FOUND, "Customer not found");
+                    HttpStatus.NOT_FOUND,
+                    "Customer not found"
+            );
 
         } catch (RestClientException ex) {
+
             throw new ResponseStatusException(
                     HttpStatus.SERVICE_UNAVAILABLE,
-                    "User Service is unavailable");
+                    "User Service is unavailable"
+            );
         }
 
+        // Fetch product details from Product Service
         try {
+
             product = restClient.get()
                     .uri(PRODUCT_SERVICE + "/products/{id}", productId)
                     .retrieve()
                     .body(Map.class);
 
         } catch (HttpClientErrorException.NotFound ex) {
+
             throw new ResponseStatusException(
-                    HttpStatus.NOT_FOUND, "Product not found");
+                    HttpStatus.NOT_FOUND,
+                    "Product not found"
+            );
 
         } catch (RestClientException ex) {
+
             throw new ResponseStatusException(
                     HttpStatus.SERVICE_UNAVAILABLE,
-                    "Product Service is unavailable");
+                    "Product Service is unavailable"
+            );
         }
 
         if (user == null || product == null
                 || !(product.get("price") instanceof Number)) {
+
             throw new ResponseStatusException(
                     HttpStatus.BAD_GATEWAY,
-                    "Invalid response from another service");
+                    "Invalid response from another service"
+            );
         }
 
         String customerName = String.valueOf(user.get("name"));
@@ -150,16 +174,52 @@ public class OrderController {
 
         int orderId = nextId.incrementAndGet();
 
-        Map<String, Object> newOrder = Map.of(
-                "orderId", orderId,
-                "customerId", customerId,
-                "customerName", customerName,
-                "productId", productId,
-                "product", productName,
-                "quantity", quantity,
-                "unitPrice", unitPrice,
-                "totalPrice", totalPrice,
-                "status", "CREATED"
+        // Send payment request to Payment Service
+        Map<?, ?> payment;
+
+        try {
+
+            payment = restClient.post()
+                    .uri(PAYMENT_SERVICE + "/payments")
+                    .body(Map.of(
+                            "orderId", orderId,
+                            "amount", totalPrice,
+                            "paymentMethod", "UPI"
+                    ))
+                    .retrieve()
+                    .body(Map.class);
+
+        } catch (RestClientException ex) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "Payment Service is unavailable"
+            );
+        }
+
+        if (payment == null
+                || !"SUCCESS".equals(payment.get("status"))) {
+
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_GATEWAY,
+                    "Payment processing failed"
+            );
+        }
+
+        // Create final order with payment details
+        Map<String, Object> newOrder = Map.ofEntries(
+                Map.entry("orderId", orderId),
+                Map.entry("customerId", customerId),
+                Map.entry("customerName", customerName),
+                Map.entry("productId", productId),
+                Map.entry("product", productName),
+                Map.entry("quantity", quantity),
+                Map.entry("unitPrice", unitPrice),
+                Map.entry("totalPrice", totalPrice),
+                Map.entry("paymentId", payment.get("paymentId")),
+                Map.entry("paymentMethod", payment.get("paymentMethod")),
+                Map.entry("paymentStatus", payment.get("status")),
+                Map.entry("status", "CONFIRMED")
         );
 
         orders.put(orderId, newOrder);
