@@ -30,6 +30,9 @@ public class OrderController {
 
     private static final String PAYMENT_SERVICE =
             "http://payment-service-container:8084";
+    
+    private static final String NOTIFICATION_SERVICE =
+        "http://notification-service-container:8085";
 
     public OrderController() {
 
@@ -222,8 +225,36 @@ public class OrderController {
                 Map.entry("status", "CONFIRMED")
         );
 
-        orders.put(orderId, newOrder);
+// Save the confirmed order
+orders.put(orderId, newOrder);
 
-        return newOrder;
+// Automatically create notification
+Map<String, Object> response = new HashMap<>(newOrder);
+
+try {
+
+    Map<?, ?> notification = restClient.post()
+            .uri(NOTIFICATION_SERVICE + "/notifications")
+            .body(Map.of(
+                    "orderId", orderId,
+                    "message", "Your order has been placed successfully!",
+                    "channel", "Email"
+            ))
+            .retrieve()
+            .body(Map.class);
+
+    if (notification != null) {
+        response.put("notificationId", notification.get("notificationId"));
+        response.put("notificationStatus", notification.get("status"));
+    }
+
+} catch (RestClientException ex) {
+
+    response.put("notificationStatus", "FAILED");
+}
+
+orders.put(orderId, response);
+
+return response;
     }
 }
