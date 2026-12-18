@@ -3,6 +3,9 @@ package com.microservices.order;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
+import org.springframework.web.client.RestClient;
+import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.RestClientException;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
@@ -17,7 +20,16 @@ public class OrderController {
 
     private final AtomicInteger nextId = new AtomicInteger(102);
 
+    private final RestClient restClient = RestClient.create();
+
+    private static final String USER_SERVICE =
+            "http://user-service-container:8081";
+
+    private static final String PRODUCT_SERVICE =
+            "http://product-service-container:8082";
+
     public OrderController() {
+
         orders.put(101, Map.of(
                 "orderId", 101,
                 "customerId", 1,
@@ -48,6 +60,7 @@ public class OrderController {
 
     @GetMapping("/{id}")
     public Map<String, Object> getOrder(@PathVariable int id) {
+
         Map<String, Object> order = orders.get(id);
 
         if (order == null) {
@@ -65,36 +78,84 @@ public class OrderController {
         Object customerValue = request.get("customerId");
         Object productValue = request.get("productId");
         Object quantityValue = request.get("quantity");
-        Object priceValue = request.get("unitPrice");
 
         if (!(customerValue instanceof Number)
                 || !(productValue instanceof Number)
-                || !(quantityValue instanceof Number)
-                || !(priceValue instanceof Number)) {
+                || !(quantityValue instanceof Number)) {
+
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
-                    "customerId, productId, quantity and unitPrice are required numbers");
+                    "customerId, productId and quantity are required numbers");
         }
 
         int customerId = ((Number) customerValue).intValue();
         int productId = ((Number) productValue).intValue();
         int quantity = ((Number) quantityValue).intValue();
-        double unitPrice = ((Number) priceValue).doubleValue();
 
-        if (customerId <= 0 || productId <= 0
-                || quantity <= 0 || unitPrice <= 0) {
+        if (customerId <= 0 || productId <= 0 || quantity <= 0) {
             throw new ResponseStatusException(
                     HttpStatus.BAD_REQUEST,
                     "All values must be greater than zero");
         }
 
+        Map<?, ?> user;
+        Map<?, ?> product;
+
+        try {
+            user = restClient.get()
+                    .uri(USER_SERVICE + "/users/{id}", customerId)
+                    .retrieve()
+                    .body(Map.class);
+
+        } catch (HttpClientErrorException.NotFound ex) {
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND, "Customer not found");
+
+        } catch (RestClientException ex) {
+            throw new ResponseStatusException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "User Service is unavailable");
+        }
+
+        try {
+            product = restClient.get()
+                    .uri(PRODUCT_SERVICE + "/products/{id}", productId)
+                    .retrieve()
+                    .body(Map.class);
+
+        } catch (HttpClientErrorException.NotFound ex) {
+            throw new ResponseStatusException(
+                    HttpStatus.NOT_FOUND, "Product not found");
+
+        } catch (RestClientException ex) {
+            throw new ResponseStatusException(
+                    HttpStatus.SERVICE_UNAVAILABLE,
+                    "Product Service is unavailable");
+        }
+
+        if (user == null || product == null
+                || !(product.get("price") instanceof Number)) {
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_GATEWAY,
+                    "Invalid response from another service");
+        }
+
+        String customerName = String.valueOf(user.get("name"));
+        String productName = String.valueOf(product.get("name"));
+
+        double unitPrice =
+                ((Number) product.get("price")).doubleValue();
+
         double totalPrice = quantity * unitPrice;
+
         int orderId = nextId.incrementAndGet();
 
         Map<String, Object> newOrder = Map.of(
                 "orderId", orderId,
                 "customerId", customerId,
+                "customerName", customerName,
                 "productId", productId,
+                "product", productName,
                 "quantity", quantity,
                 "unitPrice", unitPrice,
                 "totalPrice", totalPrice,
